@@ -1,0 +1,5 @@
+# Definissez vos routes ici ou utilisez les attributs #[Route] sur vos controleurs.
+# home:
+#     path: /
+#     controller: App\Controller\HomeController::index
+#     methods: [GET]

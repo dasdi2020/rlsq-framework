@@ -1,0 +1,71 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/vendor/autoload.php';
+
+use RLSQ\Console\Application;
+use RLSQ\Console\Command\Command;
+use RLSQ\Console\Input\InputInterface;
+use RLSQ\Console\Output\OutputInterface;
+use RLSQ\Database\Migration\MigrationManager;
+use RLSQ\Kernel;
+use RLSQ\Mailer\Command\MailerQueueProcessCommand;
+use RLSQ\Mailer\Command\MailerQueueStatusCommand;
+use RLSQ\Mailer\Command\MailerSendTestCommand;
+
+// --- Boot Kernel ---
+$kernel = new Kernel(dirname(__DIR__));
+$kernel->boot();
+$container = $kernel->getContainer();
+
+// --- Console ---
+$app = new Application('RLSQ-FRAM', '1.0.0');
+
+// Mailer
+$app->add(new MailerQueueProcessCommand($container->get('mailer')));
+$app->add(new MailerQueueStatusCommand($container->get('mailer')));
+$app->add(new MailerSendTestCommand($container->get('mailer')));
+
+// Migrations
+$migrationManager = new MigrationManager($container->get('database.connection'));
+// Ajoutez vos migrations ici :
+// $migrationManager->addMigration(new App\Migration\CreateUsersTable());
+
+$migCmd = new class($migrationManager) extends Command {
+    public function __construct(private readonly MigrationManager $mgr) { parent::__construct('migration:run'); }
+    protected function configure(): void { $this->setDescription('Executer les migrations en attente'); }
+    protected function execute(InputInterface $input, OutputInterface $output): int {
+        $count = $this->mgr->migrate();
+        $output->writeln($count > 0 ? "{$count} migration(s) executee(s)." : 'Rien a migrer.');
+        return self::SUCCESS;
+    }
+};
+$app->add($migCmd);
+
+$statusCmd = new class($migrationManager) extends Command {
+    public function __construct(private readonly MigrationManager $mgr) { parent::__construct('migration:status'); }
+    protected function configure(): void { $this->setDescription('Statut des migrations'); }
+    protected function execute(InputInterface $input, OutputInterface $output): int {
+        $table = new \RLSQ\Console\Helper\Table($output);
+        $table->setHeaders(['Version', 'Description', 'Statut']);
+        foreach ($this->mgr->getStatus() as $s) { $table->addRow([$s['version'], $s['description'], $s['status']]); }
+        $table->render();
+        return self::SUCCESS;
+    }
+};
+$app->add($statusCmd);
+
+$rbCmd = new class($migrationManager) extends Command {
+    public function __construct(private readonly MigrationManager $mgr) { parent::__construct('migration:rollback'); }
+    protected function configure(): void { $this->setDescription('Rollback la derniere migration'); }
+    protected function execute(InputInterface $input, OutputInterface $output): int {
+        if ($this->mgr->rollback()) { $output->writeln('Rollback effectue.'); }
+        else { $output->writeln('Rien a rollback.'); }
+        return self::SUCCESS;
+    }
+};
+$app->add($rbCmd);
+
+exit($app->run());
